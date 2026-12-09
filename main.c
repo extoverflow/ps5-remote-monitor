@@ -5,13 +5,12 @@
 
      GET http://<ps5>:18999/temps   (or /)
        -> {"cpu":40,"soc":38,"cpu_mhz":800,"time":1764373200,"interval":30}
-     POST /stop                    stops the payload (same as the stop file)
+     POST /stop                    stops the payload
 
-   One copy at a time (lock file /data/remote-monitor/temps.lock).
-   Stop it by creating /data/remote-monitor/temps.stop (it deletes that file and exits).
-
-   The temperatures are read every INTERVAL seconds and cached in memory; a request
-   never samples or blocks the sampler. Temperature calls as in the SDK's samples/hwinfo. */
+   No files are used at all: one copy runs because only one process can bind the port;
+   a second copy reports "already running" and exits. The temperatures are read every
+   INTERVAL seconds and cached in memory; a request never samples or blocks the sampler.
+   Temperature calls as in the SDK's samples/hwinfo. */
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -21,16 +20,10 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/file.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
-#define DIR      "/data/remote-monitor"
-#define STOP     DIR "/temps.stop"
-#define LOCK     DIR "/temps.lock"
-#define OLD_JSON DIR "/temps.json"   /* written by older builds; removed on start */
 #define INTERVAL 30
 #define PORT     18999
 #define REQ_MAX  1024
@@ -148,16 +141,8 @@ main() {
   int one = 1;
   int cpu = 0, soc = 0;
   int cpu_ok, soc_ok;
-  int srv, lock;
+  int srv;
 
-  mkdir(DIR, 0777);
-  lock = open(LOCK, O_CREAT | O_RDWR, 0666);
-  if(lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) {
-    notify("remote-monitor: already running");
-    return 0;
-  }
-  unlink(STOP);
-  unlink(OLD_JSON);
   signal(SIGPIPE, SIG_IGN);
 
   /* Sockets work on a booted console already; ignore an EEXIST from a second init. */
@@ -177,6 +162,10 @@ main() {
   addr.sin_port = htons(PORT);
   alen = sizeof addr;
   if(bind(srv, (struct sockaddr *)&addr, alen) || listen(srv, 8)) {
+    if(errno == EADDRINUSE) {
+      notify("remote-monitor: already running");
+      return 0;
+    }
     snprintf(msg, sizeof msg, "remote-monitor: bind :%d failed: %s", PORT, strerror(errno));
     notify(msg);
     return 1;
@@ -199,12 +188,6 @@ main() {
     }
 
     for(int i = 0; i < INTERVAL; i++) {
-      if(access(STOP, F_OK) == 0) {
-        unlink(STOP);
-        notify("remote-monitor stopped");
-        close(lock);
-        return 0;
-      }
       p.fd = srv;
       p.events = POLLIN;
       p.revents = 0;
@@ -217,7 +200,6 @@ main() {
           close(c);
           if(stopped) {
             notify("remote-monitor stopped");
-            close(lock);
             return 0;
           }
         }

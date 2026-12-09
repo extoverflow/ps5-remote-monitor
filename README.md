@@ -17,7 +17,8 @@ POST http://<console-ip>:18999/stop       stops the payload
 | `time` | when the sample was taken (Unix time) |
 | `interval` | seconds between samples (30) |
 
-A failed sensor read shows as a missing or `null` value rather than an error.
+A failed sensor read shows as a missing or `null` value rather than an error. The payload uses no files: only one
+copy can bind the port, so a second copy reports "already running" and exits.
 
 ## Build
 
@@ -30,10 +31,8 @@ make
 
 ## Run
 
-Copy `remote-monitor.elf` to the console and launch it with your ELF loader. Only one copy runs at a time (a lock
-file in `/data/remote-monitor/`). It also exits when `/data/remote-monitor/temps.stop` is created, or on `POST /stop`.
-
-It writes no files: the JSON is kept in memory and served on the port. Nothing is logged to the console's stdout.
+Copy `remote-monitor.elf` to the console and launch it with your ELF loader. The reading is kept in memory and served
+on the port; the payload writes no files. It stops on `POST /stop`.
 
 ## Licence
 
